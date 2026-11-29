@@ -174,8 +174,8 @@ def main():
         if args.overwrite or not (args.output / relative).exists()
     )
     print(f"Destino: {args.output.resolve()}")
-    print(f"Solicitados: {len(requested)} archivos; {total / 1e9:.3f} GB publicados.")
-    print(f"Pendientes de descarga: {pending / 1e9:.3f} GB (tamaños decimales).", flush=True)
+    print(f"Solicitados: {len(requested)} archivos; {total / 1e9:.2f} GB publicados.")
+    print(f"Pendientes de descarga: {pending / 1e9:.2f} GB (tamaños decimales).", flush=True)
     counts = Counter()
     for key, relative in requested:
         destination = args.output / relative

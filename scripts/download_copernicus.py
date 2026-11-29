@@ -18,7 +18,6 @@ CENTROIDS = ROOT / (
 )
 OUTPUT = ROOT / "data/copernicus"
 DATASET = "reanalysis-era5-land-timeseries"
-LICENCE_URL = f"https://cds.climate.copernicus.eu/datasets/{DATASET}?tab=download#manage-licences"
 VARIABLES = {
     "2m_temperature": ("t2m", "2t"),
     "total_precipitation": ("tp",),
@@ -169,9 +168,6 @@ def main():
             download_district(client, district, point, OUTPUT, overwrite=args.overwrite)
         except (RequestException, *ASSET_ERRORS) as error:
             message = str(error).lower()
-            if "licences not accepted" in message:
-                print(f"Accept the Copernicus dataset licence and run again: {LICENCE_URL}", file=sys.stderr)
-                return 1
             if "401 client error" in message or (
                 "403 client error" in message and "cost limits exceeded" not in message
             ):

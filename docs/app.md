@@ -1,0 +1,30 @@
+# Explorador de movilidad en España
+
+La aplicación permite explorar **cómo se repartieron los viajes a lo largo del día en enero de 2023**. Compara días con perfiles horarios similares y muestra los desplazamientos entre zonas españolas en tres escalas: distrito MITMA, municipio MITMA y gran área urbana (GAU).
+
+## Arranque local
+
+Desde la raíz del proyecto:
+
+```bash
+uv sync --locked
+uv run --locked streamlit run app.py
+```
+
+Abre la dirección local que muestra Streamlit (normalmente `http://localhost:8501`). Si ya tienes `data/processed/database.duckdb` con Gold cargado, no necesitas abrir Jupyter. En una instalación nueva, primero descarga los datos de entrada y ejecuta [Bronze](../notebooks/bronze.ipynb), [Silver](../notebooks/silver.ipynb) y [Gold](../notebooks/gold.ipynb), en ese orden.
+
+Los notebooks preparan los datos; [`app.py`](../app.py) solo los consulta. Al cambiar una selección, Streamlit consulta la base local en modo de lectura y envía al navegador las zonas o rutas elegidas. kepler.gl dibuja el mapa allí. La base de movilidad permanece en el equipo; para cargar las librerías del mapa y el fondo cartográfico de CARTO hace falta conexión a internet.
+
+## Cómo explorar los resultados
+
+Elige **patrón, nivel territorial y hora** en la parte superior. Un patrón agrupa fechas con una distribución horaria similar. Por ejemplo, la cifra de una ruta a las 08:00 es la media de viajes en esa franja **entre todos los días del patrón**, no el total del mes.
+
+| Vista | Qué puedes hacer | Cómo leerla |
+|---|---|---|
+| **Origen–destino** | Seleccionar un origen y cuántos destinos mostrar. | El arco va del origen azul al destino naranja; el grosor y el ranking indican el volumen medio. Los viajes que empiezan y terminan en la misma zona cuentan como emitidos, pero se muestran aparte porque el arco tendría ambos extremos en el mismo punto. La curva inferior compara salidas y llegadas de la zona a lo largo del día. |
+| **Demanda** | Elegir un mapa de calor de emitidos o recibidos, o colorear los polígonos por emitidos, recibidos o saldo. | El calor indica concentración alrededor de los puntos representativos, no la ubicación exacta de los viajes. Los polígonos usan intervalos fijos para comparar horas. Un saldo positivo significa que llegan más viajes de los que salen. |
+| **Calendario y curvas de los patrones** | Desplegar el panel para ver las fechas de cada grupo, las horas punta, los festivos por ámbito. | La curva de demanda muestra cantidades de viajes; las curvas de perfil muestran qué **porcentaje del día** corresponde a cada hora. Así se distingue el volumen de la forma del patrón. |
+
+**Ejemplo:** selecciona municipio, las 08:00 y Madrid como origen. En **Origen–destino** verás hacia dónde se viaja desde Madrid. Cambia a **Demanda → Polígonos → saldo** para identificar qué municipios reciben más viajes de los que emiten a esa misma hora.
+
+Para conocer las fuentes, los filtros y el cálculo de cada indicador, consulta el [linaje de datos](linaje-datos.md#gold-día-típico-de-movilidad).
