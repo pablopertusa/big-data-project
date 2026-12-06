@@ -12,7 +12,7 @@ import pandas as pd
 from requests import RequestException
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CENTROIDS = ROOT / (
     "data/mitma/zonificación/zonificacion_distritos/zonificacion_distritos_centroides.shp"
 )
@@ -146,26 +146,28 @@ def download_district(client, district, point, output, *, overwrite):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--district", action="append", help="Only this MITMA ID; repeat for a pilot.")
+    parser.add_argument("--district", action="append", help="Only this MITMA ID; repeat for multiple districts.")
     parser.add_argument("--dry-run", action="store_true", help="List the scope without contacting the CDS.")
     parser.add_argument("--overwrite", action="store_true", help="Refresh previously downloaded assets.")
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--centroids", type=Path, default=CENTROIDS)
     args = parser.parse_args()
-    districts = read_centroids()
+    districts = read_centroids(args.centroids)
     if args.district:
         if unknown := set(args.district) - districts.keys():
             parser.error(f"Unknown MITMA district IDs: {', '.join(sorted(unknown))}")
         districts = {district: districts[district] for district in dict.fromkeys(args.district)}
     print(f"MITMA districts selected: {len(districts):,}")
     if args.dry_run:
-        present = sum(bool(available_assets(OUTPUT, district)) for district in districts)
-        print(f"Districts with local assets (not validated): {present:,}. Destination: {OUTPUT}")
+        present = sum(bool(available_assets(args.output, district)) for district in districts)
+        print(f"Districts with local assets (not validated): {present:,}. Destination: {args.output}")
         return 0
 
     client = cdsapi.Client()
     failed = []
     for district, point in sorted(districts.items()):
         try:
-            download_district(client, district, point, OUTPUT, overwrite=args.overwrite)
+            download_district(client, district, point, args.output, overwrite=args.overwrite)
         except (RequestException, *ASSET_ERRORS) as error:
             message = str(error).lower()
             if "401 client error" in message or (

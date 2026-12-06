@@ -1,4 +1,4 @@
-"""Explorador local: uv run --locked streamlit run app.py"""
+"""Explorador local: uv run --locked streamlit run scripts/local/app.py"""
 import calendar
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ from keplergl._html_export import export_map_html
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
-BASE = Path(__file__).resolve().parent / 'data/processed/database.duckdb'
+BASE = Path(__file__).resolve().parents[2] / 'data/processed/database.duckdb'
 
 
 @st.cache_data(max_entries=3, show_spinner='Preparando cartografía…')
@@ -25,6 +25,12 @@ def cartografia(nivel, version_base):
 
 
 def mapa_kepler(datos, capa, campos, centro=(-4, 39.5), zoom=4):
+    medidas = {'viajes_medios', 'emitidos', 'recibidos', 'saldo', 'observados', 'estimados',
+               'viajes_observados', 'viajes_estimados', 'deficit_viajes'}
+    campos_tooltip = [
+        {'name': campo, 'format': '.0f'} if campo in medidas else {'name': campo}
+        for campo in campos
+    ]
     configuracion = {
         'version': 'v1',
         'config': {
@@ -33,7 +39,7 @@ def mapa_kepler(datos, capa, campos, centro=(-4, 39.5), zoom=4):
             'visState': {
                 'layers': [capa],
                 'interactionConfig': {'tooltip': {'enabled': True, 'fieldsToShow': {
-                    'seleccion': [{'name': campo} for campo in campos]
+                    'seleccion': campos_tooltip
                 }}},
             },
         },
@@ -162,7 +168,6 @@ def mostrar_patrones(con, dias, patron):
     """).df().pivot(index='hora', columns='id_patron', values='viajes').add_prefix('P')
     lineas.line_chart(curvas, x_label='Hora MITMA', y_label='Viajes medios en España')
     seleccion = dias[dias.id_patron == patron]
-    st.caption(f'P{patron}: {len(seleccion)} días. El color intenso señala las fechas seleccionadas.')
     perfiles = con.execute("""
         SELECT h.fecha, h.hora, h.porcentaje
         FROM gold.perfil_diario h JOIN gold.patron_dia p USING (fecha)
@@ -184,6 +189,100 @@ def mostrar_patrones(con, dias, patron):
         """, [patron]).df(), hide_index=True)
 
 
+def mapa_balance(zonas, balance):
+    datos = zonas.merge(balance, on='id_zona', how='left', validate='one_to_one')
+    cortes = [-100000, -1000, 1000, 100000]
+    valores = datos.deficit_viajes
+    datos['clase'] = 1
+    for limite in cortes:
+        datos['clase'] += (valores > limite).astype(int)
+    datos.loc[valores.isna(), 'clase'] = 0
+    colores = ['#bdbdbd', '#2166ac', '#67a9cf', '#f7f7f7', '#ef8a62', '#b2182b']
+    capa = {
+        'id': 'balance', 'type': 'geojson',
+        'config': {'dataId': 'seleccion', 'label': 'Balance por zona', 'columns': {'geojson': '_geojson'},
+                   'visConfig': {'stroked': False, 'filled': True, 'colorRange': {
+                       'name': 'Balance', 'type': 'custom', 'colors': colores,
+                       'colorMap': list(zip([0.5, 1.5, 2.5, 3.5, 4.5, None], colores)),
+                   }}},
+        'visualChannels': {'colorField': {'name': 'clase', 'type': 'integer'}, 'colorScale': 'custom'},
+    }
+    features = []
+    for fila in json.loads(datos.to_json(orient='records')):
+        geometria = json.loads(fila.pop('geometria'))
+        features.append({'type': 'Feature', 'geometry': geometria, 'properties': fila})
+    mapa_kepler({'type': 'FeatureCollection', 'features': features}, capa,
+                ['nombre', 'id_zona', 'observados', 'estimados', 'deficit_viajes'])
+
+
+def conexiones_gravedad(con, año, nivel, zonas):
+    nombres = (zonas.nombre + ' · ' + zonas.id_zona).set_axis(zonas.id_zona).to_dict()
+    zona = st.selectbox('Zona de origen', list(nombres), format_func=nombres.get,
+                        key=f'origen_gravedad_{nivel}')
+    limite = st.slider('Número de destinos', 1, 50, 20, key='destinos_gravedad')
+    rutas = con.execute("""
+        SELECT id_origen, id_destino, viajes_observados, viajes_estimados,
+               deficit_viajes, abs(deficit_viajes) AS magnitud
+        FROM gold.diferencias_gravedad_od
+        WHERE año = ? AND nivel = ? AND id_origen = ?
+        ORDER BY magnitud DESC, id_destino LIMIT ?
+    """, [año, nivel, zona, limite]).df()
+    if rutas.empty:
+        st.info('No hay conexiones evaluadas para esta zona.')
+        return
+    puntos = zonas.set_index('id_zona')
+    for lado in ('origen', 'destino'):
+        rutas[lado] = rutas[f'id_{lado}'].map(nombres)
+        for coord in ('lat', 'lon'):
+            rutas[f'{coord}_{lado}'] = rutas[f'id_{lado}'].map(puntos[coord])
+    escala = {'name': 'Exceso / déficit', 'type': 'custom', 'colors': ['#2166ac', '#b2182b'],
+              'colorMap': [[0, '#2166ac'], [None, '#b2182b']]}
+    capa = {
+        'id': 'conexiones_gravedad', 'type': 'arc',
+        'config': {'dataId': 'seleccion', 'label': 'Diferencias por conexión',
+                   'columns': {'lat0': 'lat_origen', 'lng0': 'lon_origen', 'lat1': 'lat_destino', 'lng1': 'lon_destino'},
+                   'visConfig': {'colorRange': escala, 'sizeRange': [1, 12]}},
+        'visualChannels': {'sizeField': {'name': 'magnitud', 'type': 'real'}, 'sizeScale': 'sqrt',
+                           'colorField': {'name': 'deficit_viajes', 'type': 'real'}, 'colorScale': 'custom'},
+    }
+    mapa_kepler(rutas, capa, ['origen', 'destino', 'viajes_observados', 'viajes_estimados', 'deficit_viajes'],
+                (puntos.loc[zona, 'lon'], puntos.loc[zona, 'lat']), 6)
+    st.bar_chart(rutas, x='destino', y=['viajes_observados', 'viajes_estimados'], horizontal=True, stack=False)
+
+
+def mostrar_gravedad(con, cargar_cartografia=None):
+    tablas = con.execute("""
+        SELECT table_name FROM duckdb_tables()
+        WHERE schema_name = 'gold' AND table_name IN ('variables_gravedad_od', 'diferencias_gravedad_od')
+    """).fetchall()
+    if len(tablas) != 2:
+        st.info('Para calcular la gravedad, publica Gold con datos de población, ocupación y renta.')
+        return
+    años = con.sql('SELECT DISTINCT año FROM gold.variables_gravedad_od ORDER BY año').df()['año'].tolist()
+    if not años:
+        st.info('No hay pares con datos suficientes para el modelo.')
+        return
+    filtros = st.columns(2)
+    año = filtros[0].selectbox('Año', años)
+    nivel = filtros[1].selectbox('Nivel territorial', ['municipio', 'distrito', 'gau'], key='nivel_gravedad')
+    if cargar_cartografia is None:
+        zonas = cartografia(nivel, BASE.stat().st_mtime_ns)
+    else:
+        zonas = cargar_cartografia(nivel)
+    vista = st.radio('Mapa', ['Balance por zona', 'Origen -> destinos'], horizontal=True)
+    if vista == 'Origen -> destinos':
+        conexiones_gravedad(con, año, nivel, zonas)
+        return
+    sentido = st.radio('Viajes', ['Emitidos', 'Recibidos'], horizontal=True)
+    extremo = 'id_origen' if sentido == 'Emitidos' else 'id_destino'
+    balance = con.execute(f"""
+        SELECT {extremo} AS id_zona, sum(viajes_observados) AS observados, sum(viajes_estimados) AS estimados,
+               estimados - observados AS deficit_viajes
+        FROM gold.diferencias_gravedad_od WHERE año = ? AND nivel = ? GROUP BY {extremo}
+    """, [año, nivel]).df()
+    mapa_balance(zonas, balance)
+
+
 def main():
     st.set_page_config(page_title='Movilidad en España', layout='wide')
     st.title('Movilidad en España')
@@ -191,10 +290,14 @@ def main():
         st.error('Falta la base local. Ejecuta los notebooks Bronze, Silver y Gold, en ese orden.')
         return
     with duckdb.connect(str(BASE), read_only=True) as con:
+        seccion = st.radio('Análisis', ['Día típico', 'Demanda observada y esperada'], horizontal=True)
+        if seccion == 'Demanda observada y esperada':
+            mostrar_gravedad(con)
+            return
         try:
             dias = con.sql('SELECT * FROM gold.patron_dia ORDER BY fecha').df()
         except duckdb.CatalogException:
-            st.error('Faltan los datos Gold. Ejecuta notebooks/gold.ipynb antes de abrir el explorador.')
+            st.error('Faltan los datos Gold. Ejecuta notebooks/local/gold.ipynb antes de abrir el explorador.')
             return
         grupos = sorted(int(p) for p in dias.id_patron.unique())
         filtros = st.columns(3)

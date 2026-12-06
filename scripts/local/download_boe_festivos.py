@@ -7,7 +7,7 @@ from urllib.request import urlopen
 from xml.etree import ElementTree
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 URL = 'https://www.boe.es/diario_boe/xml.php?id=BOE-A-2022-16755'
 DESTINATION = ROOT / 'data/boe/calendario_festivos_2023.csv'
 
@@ -31,19 +31,21 @@ def calendar_rows(document):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--force', action='store_true', help='Volver a descargar aunque el CSV ya exista.')
+    parser.add_argument('--output', type=Path, default=DESTINATION.parent, help='Directorio de destino.')
     args = parser.parse_args()
-    if DESTINATION.is_file() and not args.force:
-        print(f'Ya existe: {DESTINATION.relative_to(ROOT)}')
+    destination = args.output / DESTINATION.name
+    if destination.is_file() and not args.force:
+        print(f'Ya existe: {destination}')
         return
 
     with urlopen(URL, timeout=60) as response:
         rows = calendar_rows(ElementTree.parse(response))
-    DESTINATION.parent.mkdir(parents=True, exist_ok=True)
-    temporary = DESTINATION.with_suffix('.csv.part')
+    args.output.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix('.csv.part')
     with temporary.open('w', encoding='utf-8-sig', newline='') as output:
         csv.writer(output, delimiter=';').writerows(rows)
-    temporary.replace(DESTINATION)
-    print(f'Descargado: {DESTINATION.relative_to(ROOT)}')
+    temporary.replace(destination)
+    print(f'Descargado: {destination}')
 
 
 if __name__ == '__main__':

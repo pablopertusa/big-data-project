@@ -1,6 +1,6 @@
 # Linaje de datos de Bronze, Silver y Gold
 
-Este documento recoge el origen, la carga y la transformación de las **16 tablas Bronze, 13 tablas Silver y 4 tablas y una vista Gold** del proyecto. Para cada tabla se indica qué representa una fila y qué buscar cuando falten datos, cambien los totales o falle un cruce.
+Este documento recoge el origen, la carga y la transformación de las **16 tablas Bronze, 13 tablas Silver y 6 tablas y una vista Gold** del proyecto. Para cada tabla se indica qué representa una fila y qué buscar cuando falten datos, cambien los totales o falle un cruce.
 
 - [Bronze: fuentes y carga](#bronze)
 - [Silver: cruces y transformaciones](#silver)
@@ -10,7 +10,7 @@ Este documento recoge el origen, la carga y la transformación de las **16 tabla
 
 ## Alcance y soporte
 
-El flujo parte de ficheros locales bajo `data/`. [`notebooks/bronze.ipynb`](../notebooks/bronze.ipynb) los lee y los carga en el esquema `bronze` de `data/processed/database.duckdb`. [`notebooks/silver.ipynb`](../notebooks/silver.ipynb) usa esa misma base para transformar los datos y exporta un CSV con cabecera por tabla en `data/silver/`. Las entradas de Bronze son las rutas descritas aquí; los ficheros que puedan existir en `data/bronze/` no forman parte de esa carga. [`notebooks/inspeccion_silver.ipynb`](../notebooks/inspeccion_silver.ipynb) consulta tablas existentes en modo de solo lectura.
+El flujo parte de ficheros locales bajo `data/`. [`notebooks/local/bronze.ipynb`](../notebooks/local/bronze.ipynb) los lee y los carga en el esquema `bronze` de `data/processed/database.duckdb`. [`notebooks/local/silver.ipynb`](../notebooks/local/silver.ipynb) usa esa misma base para transformar los datos y exporta un CSV con cabecera por tabla en `data/silver/`. Las entradas de Bronze son las rutas descritas aquí; los ficheros que puedan existir en `data/bronze/` no forman parte de esa carga. [`notebooks/local/inspeccion_silver.ipynb`](../notebooks/local/inspeccion_silver.ipynb) consulta tablas existentes en modo de solo lectura.
 
 La unidad territorial de análisis es el **distrito MITMA**. El intervalo objetivo es **2022–2024**, ambos inclusive, pero un filtro temporal no garantiza que la fuente cubra todos los días, años o distritos. Se distingue entre las reglas del código y la cobertura comprobada en la base local, que puede proceder de distintas ejecuciones.
 
@@ -22,7 +22,7 @@ Cada fila lleva `_archivo` (ruta de la entrada de carga relativa a la raíz del 
 
 ### MITMA: movilidad y zonificación
 
-La fuente común es el [repositorio público de movilidad de MITMA](https://mitma-movilidad-v2.s3.eu-west-1.amazonaws.com). [`scripts/download_mitma.py`](../scripts/download_mitma.py) descarga los originales, sin transformarlos ni extraerlos, y comprueba el tamaño de cada descarga nueva frente al catálogo antes de publicarla en `data/mitma/`. La documentación del proveedor disponible entre los auxiliares incluye `LEEME_Especificaciones_indicadores_OpenDataMovilidad.xlsx`.
+La fuente común es el [repositorio público de movilidad de MITMA](https://mitma-movilidad-v2.s3.eu-west-1.amazonaws.com). [`scripts/local/download_mitma.py`](../scripts/local/download_mitma.py) descarga los originales, sin transformarlos ni extraerlos, y comprueba el tamaño de cada descarga nueva frente al catálogo antes de publicarla en `data/mitma/`. La documentación del proveedor disponible entre los auxiliares incluye `LEEME_Especificaciones_indicadores_OpenDataMovilidad.xlsx`.
 
 #### `bronze.mitma_viajes`
 
@@ -60,7 +60,7 @@ Las cuatro tablas de zonificación se reemplazan juntas en una transacción. Sus
 
 ### INE: datos censales, renta y catálogos
 
-[`scripts/download_ine.py`](../scripts/download_ine.py) obtiene los cinco CSV nacionales de INEbase y los dos catálogos para `data/ine/`. Las descargas tabuladas se conservan tal como las publica el INE; se comprueba la cabecera, el número de campos de cada fila y la presencia de datos por sección censal para los 52 códigos provinciales en cada año de 2022 a 2024. El descargador publica cada fichero tras validarlo y muestra la URL, la hora de descarga, la última modificación comunicada por el servidor y la huella SHA-256. Las URLs de las tablas pueden servir ediciones nuevas. Bronze conserva todos los niveles territoriales y periodos presentes, incluidos los totales.
+[`scripts/local/download_ine.py`](../scripts/local/download_ine.py) obtiene los cinco CSV nacionales de INEbase y los dos catálogos para `data/ine/`. Las descargas tabuladas se conservan tal como las publica el INE; se comprueba la cabecera, el número de campos de cada fila y la presencia de datos por sección censal para los 52 códigos provinciales en cada año de 2022 a 2024. El descargador publica cada fichero tras validarlo y muestra la URL, la hora de descarga, la última modificación comunicada por el servidor y la huella SHA-256. Las URLs de las tablas pueden servir ediciones nuevas. Bronze conserva todos los niveles territoriales y periodos presentes, incluidos los totales.
 
 Los CSV de población, estudios y relación con la actividad se leen con tabulador, cabecera y relleno con nulos al final de las filas cortas. Se reemplazan juntos. Renta y rama de actividad se reemplazan en otro bloque: su lectura es estricta, en UTF-8, con tabulador, cabecera y esquema de texto declarado. Los dos catálogos se reemplazan en un tercer bloque.
 
@@ -94,17 +94,17 @@ Los CSV de población, estudios y relación con la actividad se leen con tabulad
 
 ### `bronze.dgt_datos_municipales`
 
-- **Origen:** publicación de datos municipales de la Dirección General de Tráfico ([Excel oficial de 2022](https://www.dgt.es/export/sites/web-DGT/.galleries/downloads/dgt-en-cifras/informacion_municipal/Datos-municipales-general/DatosMunicipalesGeneral_2022.xlsx)). [`scripts/download_dgt.py`](../scripts/download_dgt.py) descarga `DatosMunicipalesGeneral_YYYY.xlsx` de 2022, 2023 y 2024 directamente en `data/`. La carga Bronze toma los tres ficheros desde `data/dgt/`; el traslado a ese subdirectorio no está registrado en el código.
+- **Origen:** publicación de datos municipales de la Dirección General de Tráfico ([Excel oficial de 2022](https://www.dgt.es/export/sites/web-DGT/.galleries/downloads/dgt-en-cifras/informacion_municipal/Datos-municipales-general/DatosMunicipalesGeneral_2022.xlsx)). [`scripts/local/download_dgt.py`](../scripts/local/download_dgt.py) descarga `DatosMunicipalesGeneral_YYYY.xlsx` de 2022, 2023 y 2024 en `data/dgt/`, el directorio de entrada de Bronze.
 - **Carga y grano:** una fila por registro municipal del Excel. DuckDB lee los tres libros con cabecera y columnas de texto. La estructura inicial de la tabla se toma del Excel de 2022; los libros se insertan por nombre de columna, reemplazando las filas del mismo `_archivo` dentro de una transacción común. Se conservan también variables que Silver no utiliza, como población del libro, antigüedad y distintivo del parque. El año se recupera aguas abajo del nombre de archivo.
 
 ### `bronze.boe_calendario_festivos_2023`
 
-- **Origen:** [resolución BOE-A-2022-16755](https://www.boe.es/diario_boe/xml.php?id=BOE-A-2022-16755), cuadro de fiestas laborales de 2023. [`scripts/download_boe_festivos.py`](../scripts/download_boe_festivos.py) selecciona la tabla del XML encabezada por «Fecha de las fiestas», combina su encabezado de dos niveles, normaliza espacios y valida que tenga 20 columnas. Escribe `data/boe/calendario_festivos_2023.csv` con `;` y BOM UTF-8.
+- **Origen:** [resolución BOE-A-2022-16755](https://www.boe.es/diario_boe/xml.php?id=BOE-A-2022-16755), cuadro de fiestas laborales de 2023. [`scripts/local/download_boe_festivos.py`](../scripts/local/download_boe_festivos.py) selecciona la tabla del XML encabezada por «Fecha de las fiestas», combina su encabezado de dos niveles, normaliza espacios y valida que tenga 20 columnas. Escribe `data/boe/calendario_festivos_2023.csv` con `;` y BOM UTF-8.
 - **Carga y grano:** se reconstruye la tabla desde el CSV con esquema de texto declarado. Una fila es una línea del cuadro: cabecera de mes o día con descripción y marcas para las 19 comunidades y ciudades autónomas. El orden importa porque Silver lo usa para interpretar el mes. Los PDF locales, las notas fuera del cuadro y los otros años no intervienen.
 
 ### `bronze.copernicus_horario`
 
-- **Origen:** producto [ERA5-Land hourly time-series](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-timeseries) del Climate Data Store de Copernicus. Es reanálisis sobre rejilla, con resolución aproximada de 9 km. [`scripts/download_copernicus.py`](../scripts/download_copernicus.py) valida los IDs y las geometrías puntuales del shapefile de centroides MITMA, transforma sus coordenadas a `EPSG:4326` y solicita una serie de punto por distrito, incluidos los códigos extranjeros presentes en el shapefile.
+- **Origen:** producto [ERA5-Land hourly time-series](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-timeseries) del Climate Data Store de Copernicus. Es reanálisis sobre rejilla, con resolución aproximada de 9 km. [`scripts/local/download_copernicus.py`](../scripts/local/download_copernicus.py) valida los IDs y las geometrías puntuales del shapefile de centroides MITMA, transforma sus coordenadas a `EPSG:4326` y solicita una serie de punto por distrito, incluidos los códigos extranjeros presentes en el shapefile.
 - **Adquisición:** la petición reúne temperatura a 2 m, precipitación total, nieve y las componentes este (`u`) y norte (`v`) del viento a 10 m. La respuesta se almacena como `data/copernicus/<id_distrito>/<inicio>_<fin>.cds` y puede contener un CSV o un ZIP de CSV. Se intenta obtener 2022–2024 en un activo; ante el límite de coste del CDS se divide por años. La respuesta se valida antes de sustituir el fichero final. La adquisición reutiliza los activos válidos ya presentes y vuelve a solicitar los inválidos.
 - **Lectura y grano:** Bronze prefiere el fichero del periodo completo, si existe; en su ausencia lee los anuales que encuentre. El lector reconoce alias de variables, unifica `time` o `valid_time` en UTC y comprueba que las marcas sean horarias, únicas y estén dentro del periodo. Deben estar presentes las cinco variables sin duplicados. Cada serie se alinea con todas las horas esperadas: los huecos, los valores ausentes y los infinitos quedan como nulos, sin interpolación. Por eso una fila por distrito y hora esperada no equivale a tener una observación válida para todas las variables.
 - **Persistencia:** `id_distrito` viene de la carpeta y `hora_utc` se guarda como texto ISO 8601 con `Z`. Las cinco variables, ya interpretadas como valores numéricos por el lector, se almacenan como texto. Cada activo reemplaza por transacción la ventana horaria de ese distrito; los distritos o periodos que no se recargan permanecen como estaban. El notebook no guarda el recuento de horas ausentes que devuelve el lector.
@@ -113,7 +113,7 @@ Los CSV de población, estudios y relación con la actividad se leen con tabulad
 
 Silver tipa y, según la tabla, agrupa o cruza datos para analizarlos por distrito MITMA. Las 13 tablas se reconstruyen en una transacción. Los CSV se exportan después; una interrupción de la exportación puede dejar CSV de distintas versiones. Silver no conserva `_archivo`, `_timestamp` ni el detalle de las filas contribuyentes.
 
-Los códigos territoriales son texto (`01001` conserva su cero inicial), incluso en los CSV. Los campos numéricos vacíos representan nulos. El notebook declara las PK y FK de `docs/silver.png`, incluidas las dos referencias de `viajes` y la de `meteorologia` a `zona(id)`. `relacion_festivos` tiene las dos FK del diagrama, sin PK declarada.
+Los códigos territoriales son texto (`01001` conserva su cero inicial), incluso en los CSV. Los campos numéricos vacíos representan nulos. `docs/silver.png` describe las relaciones del modelo; los notebooks no validan claves primarias ni foráneas al publicar.
 
 ### `silver.zona`
 
@@ -127,7 +127,7 @@ El distrito enlaza con `municipio_ine` mediante `bronze.mitma_relacion_ine`. El 
 
 ### `silver.festivos`
 
-**Grano:** fiesta por `fecha` y `nombre_festivo`. Lee `bronze.boe_calendario_festivos_2023` por `rowid`. Las filas de mes fijan el mes de las siguientes filas; la primera palabra de la etiqueta de fiesta es el día y el resto, el nombre. Se recortan los espacios y los puntos finales del nombre. Cada marca no vacía se interpreta como presencia en un ámbito autonómico, según la cabecera BOE, con equivalencias para los nombres que difieren del catálogo INE. El resultado intermedio contiene fecha de 2023, nombre y comunidad.
+**Grano:** fiesta por `fecha` y `nombre_festivo`. Lee `bronze.boe_calendario_festivos_2023` por `orden_origen` (por `rowid` en bases locales anteriores). Las filas de mes fijan el mes de las siguientes filas; la primera palabra de la etiqueta de fiesta es el día y el resto, el nombre. Se recortan los espacios y los puntos finales del nombre. Cada marca no vacía se interpreta como presencia en un ámbito autonómico, según la cabecera BOE, con equivalencias para los nombres que difieren del catálogo INE. El resultado intermedio contiene fecha de 2023, nombre y comunidad.
 
 Se conservan las parejas distintas de fecha y nombre y se asigna `id_festivo` ordenando por ambos campos. Por tanto, una fiesta en varias comunidades se guarda una sola vez, y dos nombres distintos en la misma fecha se mantienen como fiestas distintas. El ID es un ordinal de la versión del calendario y puede cambiar si se incorporan o corrigen entradas.
 
@@ -149,7 +149,7 @@ La hora sigue la referencia de MITMA, sin conversión a UTC. Para reconciliar un
 
 La vista temporal `mapa` toma las combinaciones distintas de `seccion_ine`, `distrito_mitma` (`id_zona`) y `municipio_ine` de `bronze.mitma_relacion_ine`. El código de sección de cada fichero censal se extrae de `Secciones`: se toma la primera palabra si tiene longitud diez y se contrasta con el código de la correspondencia. Solo contribuyen las filas que enlazan por ese código. Las filas agregadas sin sección, los códigos no reconocidos y las secciones sin correspondencia se quedan fuera.
 
-El `Periodo` se limita a 2022–2024 y `año` se representa como una fecha a 1 de enero. Para leer `Total` se recortan espacios, se eliminan puntos de miles, se cambia la coma decimal por punto y se intenta convertir a `DOUBLE`. Un valor no interpretable pasa a nulo; las sumas ignoran los nulos. No se rellenan combinaciones ausentes. Las cuatro tablas de recuentos suman secciones por grupo, convierten el resultado a entero y excluyen los subtotales `Total` y, donde corresponde, `Total CNAE`, para no sumarlos junto a sus componentes. Las categorías se convierten a tipos `ENUM` de etiquetas cerradas: una etiqueta nueva no reconocida puede detener la transformación en vez de incorporarse automáticamente.
+El `Periodo` se limita a 2022–2024 y `año` se representa como una fecha a 1 de enero. Para leer `Total` se recortan espacios, se eliminan puntos de miles, se cambia la coma decimal por punto y se intenta convertir a `DOUBLE`. Un valor no interpretable pasa a nulo; las sumas ignoran los nulos. No se rellenan combinaciones ausentes. Las cuatro tablas de recuentos suman secciones por grupo, convierten el resultado a entero y excluyen los subtotales `Total` y, donde corresponde, `Total CNAE`, para no sumarlos junto a sus componentes. Los tipos `ENUM` validan las etiquetas durante la transformación; las tablas publicadas guardan las categorías válidas como texto.
 
 Para `renta` se usa además la vista temporal `pesos`. Selecciona de `bronze.ine_poblacion` las filas de sección de 2022–2024 con `Sexo = 'Total'` y `Lugar de nacimiento = 'Total'`. Así el peso es la población total de la sección para ese año, sin sumar categorías de detalle. La consulta presupone una única fila censal de peso por sección y año; no desduplica esos registros.
 
@@ -201,7 +201,7 @@ Las conversiones conservan los nulos y no realizan agregación o desacumulación
 
 ## Gold: día típico de movilidad
 
-[`notebooks/gold.ipynb`](../notebooks/gold.ipynb) publica el análisis de enero de 2023 en la misma base DuckDB que Silver. La vista temporal `viajes_enero` filtra el mes y conserva viajes con **ambos extremos en España**. La tabla temporal SQL `horario_observado` suma esos viajes por fecha y hora. De ella sale la matriz de días × horas para el clustering y el porcentaje horario de `gold.perfil_diario`. En enero completo se esperan 31 × 24 = 744 franjas. El notebook no comprueba explícitamente esa cobertura ni que cada distrito tenga exactamente una correspondencia municipio–GAU; son supuestos para interpretar y comparar las medias.
+[`notebooks/local/gold.ipynb`](../notebooks/local/gold.ipynb) publica el análisis de enero de 2023 en la misma base DuckDB que Silver. La vista temporal `viajes_enero` filtra el mes y conserva viajes con **ambos extremos en España**. La tabla temporal SQL `horario_observado` suma esos viajes por fecha y hora. De ella sale la matriz de días × horas para el clustering y el porcentaje horario de `gold.perfil_diario`. En enero completo se esperan 31 × 24 = 744 franjas. El notebook no comprueba explícitamente esa cobertura ni que cada distrito tenga exactamente una correspondencia municipio–GAU; son supuestos para interpretar y comparar las medias.
 
 | Tabla | Una fila por | Cálculo |
 |---|---|---|
@@ -213,6 +213,14 @@ Las conversiones conservan los nulos y no realizan agregación o desacumulación
 La comparación de silueta se muestra en el notebook y no se guarda en DuckDB. La mayor silueta media entre 2 y 5 grupos fue **0,714 con 4 patrones**: P1 (1 de enero), P2 (17 días de lunes a viernes desde el 9), P3 (6 de enero y los ocho días de fin de semana posteriores al día 1) y P4 (2–5 de enero). Esta partición describe la muestra mensual. P1 es un caso excepcional. Los niveles deben conservar la misma demanda total para un patrón y una hora; la versión actual del notebook no ejecuta una conciliación automática antes de publicar.
 
 La vista `gold.geografia_zona` parte de `silver.zona`: conserva el centroide oficial del distrito y, para municipio y GAU, une los polígonos y calcula un punto interior. Obtiene los nombres agregados de `bronze.mitma_nombres_zonas` y transforma puntos y polígonos de EPSG:3042 a WGS84. Las cuatro tablas y la vista se publican juntas en una transacción. La [guía de la aplicación](app.md) explica cómo explorar estos resultados.
+
+## Gold: modelo de gravedad anual
+
+`gold.variables_gravedad_od` contiene una fila por año, nivel y par dirigido. Solo se generan años presentes en `silver.viajes`. Se agregan por separado los cuatro recuentos de población y los dos de `silver.situacion_laboral` con `situacion = 'Ocupado/a'` (nacidos en España y en el extranjero). Para cada distrito, actividad = ocupados × `silver.renta.renta_media_bruta_persona` del mismo año. Municipio MITMA y GAU suman población y actividad distritales: si falta algún componente, no se usa el agregado parcial. Ambos extremos deben tener población, actividad y centroide. Esto comprueba la integridad de las variables disponibles en Silver, no la cobertura de todas las secciones censales de origen.
+
+La distancia se mide en km en EPSG:3042: centroide oficial del distrito, o centroide del polígono disuelto para municipio y GAU. Se descartan rutas internas y distancias cero. Entre zonas evaluables se incluyen todas las rutas dirigidas, con cero observado si no existe ruta publicada. El total de viajes corresponde a los días cargados del año, no a una proyección anual.
+
+`gold.diferencias_gravedad_od` comparte el grano de la tabla anterior. Para cada año y nivel, el notebook calibra `k = suma(observados) / suma(P_i × E_j / distancia_km²)` y calcula los estimados multiplicando cada peso por `k`. Si el denominador del ajuste es cero, no se publican estimaciones para ese grupo. Guarda observados, estimados y déficit (`estimados − observados`). Las dos tablas se reemplazan en una transacción independiente de la de día típico; los parámetros y el resumen del ajuste solo se muestran en el notebook.
 
 ## Cobertura observada en la base local
 

@@ -15,7 +15,7 @@ from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
 
-OUTPUT = Path(__file__).resolve().parents[1] / "data/ine"
+OUTPUT = Path(__file__).resolve().parents[2] / "data/ine"
 CSV_URL = "https://www.ine.es/jaxiT3/files/t/es/csv_bd/{table}.csv"
 CATALOG_URL = "https://www.ine.es/daco/daco42/codmun"
 GEO = ("Total Nacional", "Provincias", "Municipios", "Secciones")

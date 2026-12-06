@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 
 BASE_URL = "https://mitma-movilidad-v2.s3.eu-west-1.amazonaws.com"
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "data" / "mitma"
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "data" / "mitma"
 LEVELS = ("distritos", "municipios", "GAU")
 INDICATORS = {"viajes": "Viajes", "pernoctaciones": "Pernoctaciones"}
 DOCUMENTS = (
