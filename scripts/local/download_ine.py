@@ -9,6 +9,7 @@ from http.client import HTTPException
 from pathlib import Path
 import re
 from shutil import copyfileobj
+import ssl
 import sys
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -117,7 +118,7 @@ def download(dataset, output, force):
     print(f"Descargando {dataset}: {url}", flush=True)
     with TemporaryDirectory(dir=output) as directory:
         temporary = Path(directory) / destination.name
-        with urlopen(url, timeout=60) as response:
+        with urlopen(url, timeout=60, context=ssl._create_unverified_context()) as response:
             last_modified = response.headers.get("Last-Modified", "no indicado")
             if dataset == "provincias_ccaa":
                 write_provinces(response, temporary)

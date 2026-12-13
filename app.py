@@ -1,27 +1,49 @@
-"""Explorador local: uv run --locked streamlit run scripts/local/app.py"""
+"""Explorador de movilidad: uv run --locked streamlit run app.py"""
+import argparse
 import calendar
 import json
+import os
 from pathlib import Path
 
 import duckdb
 import streamlit as st
+from dotenv import load_dotenv
 from keplergl._html_export import export_map_html
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
-BASE = Path(__file__).resolve().parents[2] / 'data/processed/database.duckdb'
+ROOT = Path(__file__).resolve().parent
+BASE = ROOT / 'data/processed/database.duckdb'
+
+
+def conectar_ducklake(con):
+    load_dotenv(ROOT / '.env')
+    bucket = os.environ['DUCKLAKE_S3_BUCKET']
+    for extension in ('ducklake', 'postgres', 'httpfs', 'aws', 'spatial'):
+        con.execute(f'INSTALL {extension}; LOAD {extension}')
+    con.execute('CREATE TEMP SECRET s3 (TYPE s3, PROVIDER credential_chain, REGION ?, SCOPE ?)',
+                [os.environ['AWS_REGION'], f's3://{bucket}/ducklake/movilidad/'])
+    con.execute("""
+        CREATE TEMP SECRET postgres (TYPE postgres, HOST ?, PORT 5432, DATABASE ?,
+            USER ?, PASSWORD ?, SSLMODE 'verify-full', SSLROOTCERT ?)
+    """, [os.environ['PGHOST'], os.environ['PGDATABASE'], os.environ['PGUSER'], os.environ['PGPASSWORD'],
+          os.environ.get('PGSSLROOTCERT', 'system')])
+    con.execute("""
+        CREATE TEMP SECRET catalogo (TYPE ducklake, METADATA_PATH '',
+            METADATA_PARAMETERS MAP {'TYPE': 'postgres', 'SECRET': 'postgres'})
+    """)
+    con.execute("ATTACH 'ducklake:catalogo' AS movilidad (READ_ONLY)")
+    con.execute('USE movilidad')
 
 
 @st.cache_data(max_entries=3, show_spinner='Preparando cartografía…')
-def cartografia(nivel, version_base):
-    # La fecha de modificación invalida la caché cuando se reconstruye Gold.
-    with duckdb.connect(str(BASE), read_only=True) as con:
-        con.execute('LOAD spatial')
-        return con.execute("""
-            SELECT id_zona, nombre, ST_X(punto) AS lon, ST_Y(punto) AS lat,
-                   ST_AsGeoJSON(ST_SimplifyPreserveTopology(poligono, 0.002)) AS geometria
-            FROM gold.geografia_zona WHERE nivel = ? ORDER BY nombre, id_zona
-        """, [nivel]).df()
+def cartografia(_con, nivel, fuente, version_base):
+    # La caché distingue origen y versión (fecha del fichero o snapshot de DuckLake).
+    return _con.execute("""
+        SELECT id_zona, nombre, ST_X(punto) AS lon, ST_Y(punto) AS lat,
+               ST_AsGeoJSON(ST_SimplifyPreserveTopology(poligono, 0.002)) AS geometria
+        FROM gold.geografia_zona WHERE nivel = ? ORDER BY nombre, id_zona
+    """, [nivel]).df()
 
 
 def mapa_kepler(datos, capa, campos, centro=(-4, 39.5), zoom=4):
@@ -57,6 +79,19 @@ def mapa_kepler(datos, capa, campos, centro=(-4, 39.5), zoom=4):
     )
 
 
+def mapa_arcos(rutas, centro, zoom):
+    capa = {
+        'id': 'rutas', 'type': 'arc',
+        'config': {
+            'dataId': 'seleccion', 'label': 'Rutas · viajes medios', 'color': [30, 100, 195],
+            'columns': {'lat0': 'lat_origen', 'lng0': 'lon_origen', 'lat1': 'lat_destino', 'lng1': 'lon_destino'},
+            'visConfig': {'targetColor': [230, 105, 35], 'sizeRange': [1, 12]},
+        },
+        'visualChannels': {'sizeField': {'name': 'viajes_medios', 'type': 'real'}, 'sizeScale': 'sqrt'},
+    }
+    mapa_kepler(rutas, capa, ['origen', 'destino', 'hora', 'id_patron', 'viajes_medios'], centro, zoom)
+
+
 def mostrar_rutas(con, patron, nivel, hora, zonas):
     nombres = (zonas.nombre + ' · ' + zonas.id_zona).set_axis(zonas.id_zona).to_dict()
     ids = list(nombres)
@@ -78,17 +113,7 @@ def mostrar_rutas(con, patron, nivel, hora, zonas):
         externas = externas.merge(destinos, on='id_destino', validate='one_to_one').assign(
             origen=nombres[origen], lat_origen=punto.lat, lon_origen=punto.lon, hora=hora, id_patron=patron,
         )
-        capa = {
-            'id': 'rutas', 'type': 'arc',
-            'config': {
-                'dataId': 'seleccion', 'label': 'Rutas · viajes medios', 'color': [30, 100, 195],
-                'columns': {'lat0': 'lat_origen', 'lng0': 'lon_origen', 'lat1': 'lat_destino', 'lng1': 'lon_destino'},
-                'visConfig': {'targetColor': [230, 105, 35], 'sizeRange': [1, 12]},
-            },
-            'visualChannels': {'sizeField': {'name': 'viajes_medios', 'type': 'real'}, 'sizeScale': 'sqrt'},
-        }
-        mapa_kepler(externas, capa, ['origen', 'destino', 'hora', 'id_patron', 'viajes_medios'],
-                    (punto.lon, punto.lat), 6)
+        mapa_arcos(externas, (punto.lon, punto.lat), 6)
         st.bar_chart(externas.assign(zona=externas.destino + ' · ' + externas.id_destino),
                      x='zona', y='viajes_medios', horizontal=True, sort='-viajes_medios')
     else:
@@ -101,46 +126,39 @@ def mostrar_rutas(con, patron, nivel, hora, zonas):
 
 
 def mostrar_demanda(con, patron, nivel, hora, cartografia):
-    tipo = st.radio('Capa', ['Calor', 'Polígonos'], horizontal=True)
-    medidas = ['emitidos', 'recibidos', 'saldo'] if tipo == 'Polígonos' else ['emitidos', 'recibidos']
-    metrica = st.selectbox('Medida', medidas)
     demanda = con.execute("""
         SELECT id_zona, viajes_emitidos_medios AS emitidos, viajes_recibidos_medios AS recibidos
         FROM gold.demanda_zona_horaria WHERE id_patron = ? AND nivel = ? AND hora = ?
     """, [patron, nivel, hora]).df()
     zonas = cartografia.merge(demanda, on='id_zona', how='left', validate='one_to_one')
+    mapa_poligonos(zonas)
+
+
+def mapa_poligonos(zonas, centro=(-4, 39.5), zoom=4):
+    metrica = st.selectbox('Medida', ['emitidos', 'recibidos', 'saldo'])
     zonas[['emitidos', 'recibidos']] = zonas[['emitidos', 'recibidos']].fillna(0)
     zonas['saldo'] = zonas.recibidos - zonas.emitidos
     campo = {'name': metrica, 'type': 'real'}
-    if tipo == 'Calor':
-        capa = {
-            'id': 'calor', 'type': 'heatmap',
-            'config': {'dataId': 'seleccion', 'label': metrica, 'columns': {'lat': 'lat', 'lng': 'lon'},
-                       'visConfig': {'radius': 22, 'intensity': 1}},
-            'visualChannels': {'weightField': campo, 'weightScale': 'linear'},
-        }
-        datos = zonas.drop(columns='geometria')
+    if metrica == 'saldo':
+        cortes = [-1000, -100, 0, 100, 1000, None]
+        colores = ['#b2182b', '#ef8a62', '#fddbc7', '#d1e5f0', '#67a9cf', '#2166ac']
     else:
-        if metrica == 'saldo':
-            cortes = [-1000, -100, 0, 100, 1000, None]
-            colores = ['#b2182b', '#ef8a62', '#fddbc7', '#d1e5f0', '#67a9cf', '#2166ac']
-        else:
-            cortes = [10, 100, 1000, 10000, None]
-            colores = ['#eff3ff', '#bdd7e7', '#6baed6', '#3182bd', '#08519c']
-        escala = {'name': 'Viajes por hora', 'type': 'custom', 'colors': colores,
-                  'colorMap': list(zip(cortes, colores))}
-        capa = {
-            'id': 'poligonos', 'type': 'geojson',
-            'config': {'dataId': 'seleccion', 'label': metrica, 'columns': {'geojson': '_geojson'},
-                       'visConfig': {'colorRange': escala, 'stroked': False, 'filled': True}},
-            'visualChannels': {'colorField': campo, 'colorScale': 'custom'},
-        }
-        features = []
-        for fila in zonas.to_dict('records'):
-            geometria = json.loads(fila.pop('geometria'))
-            features.append({'type': 'Feature', 'geometry': geometria, 'properties': fila})
-        datos = {'type': 'FeatureCollection', 'features': features}
-    mapa_kepler(datos, capa, ['id_zona', 'nombre', 'emitidos', 'recibidos', 'saldo'])
+        cortes = [10, 100, 1000, 10000, None]
+        colores = ['#eff3ff', '#bdd7e7', '#6baed6', '#3182bd', '#08519c']
+    escala = {'name': 'Viajes por hora', 'type': 'custom', 'colors': colores,
+              'colorMap': list(zip(cortes, colores))}
+    capa = {
+        'id': 'poligonos', 'type': 'geojson',
+        'config': {'dataId': 'seleccion', 'label': metrica, 'columns': {'geojson': '_geojson'},
+                   'visConfig': {'colorRange': escala, 'stroked': False, 'filled': True}},
+        'visualChannels': {'colorField': campo, 'colorScale': 'custom'},
+    }
+    features = []
+    for fila in zonas.to_dict('records'):
+        geometria = json.loads(fila.pop('geometria'))
+        features.append({'type': 'Feature', 'geometry': geometria, 'properties': fila})
+    datos = {'type': 'FeatureCollection', 'features': features}
+    mapa_kepler(datos, capa, ['id_zona', 'nombre', 'emitidos', 'recibidos', 'saldo'], centro, zoom)
 
 
 def mostrar_patrones(con, dias, patron):
@@ -152,6 +170,9 @@ def mostrar_patrones(con, dias, patron):
     for fila, semana in enumerate(semanas):
         for columna, dia in enumerate(semana):
             if dia:
+                if dia not in por_dia.index:
+                    ax.text(columna + 0.5, fila + 0.5, str(dia), ha='center', va='center', color='gray')
+                    continue
                 grupo = por_dia.loc[dia, 'id_patron']
                 ax.add_patch(Rectangle((columna, fila), 1, 1, color=colores[grupo - 1],
                                        alpha=1 if grupo == patron else 0.25))
@@ -250,7 +271,7 @@ def conexiones_gravedad(con, año, nivel, zonas):
     st.bar_chart(rutas, x='destino', y=['viajes_observados', 'viajes_estimados'], horizontal=True, stack=False)
 
 
-def mostrar_gravedad(con, cargar_cartografia=None):
+def mostrar_gravedad(con, cargar_cartografia):
     tablas = con.execute("""
         SELECT table_name FROM duckdb_tables()
         WHERE schema_name = 'gold' AND table_name IN ('variables_gravedad_od', 'diferencias_gravedad_od')
@@ -265,10 +286,10 @@ def mostrar_gravedad(con, cargar_cartografia=None):
     filtros = st.columns(2)
     año = filtros[0].selectbox('Año', años)
     nivel = filtros[1].selectbox('Nivel territorial', ['municipio', 'distrito', 'gau'], key='nivel_gravedad')
-    if cargar_cartografia is None:
-        zonas = cartografia(nivel, BASE.stat().st_mtime_ns)
-    else:
-        zonas = cargar_cartografia(nivel)
+    zonas = cargar_cartografia(nivel)
+    if zonas.empty:
+        st.info('No hay cartografía para este nivel territorial.')
+        return
     vista = st.radio('Mapa', ['Balance por zona', 'Origen -> destinos'], horizontal=True)
     if vista == 'Origen -> destinos':
         conexiones_gravedad(con, año, nivel, zonas)
@@ -283,41 +304,72 @@ def mostrar_gravedad(con, cargar_cartografia=None):
     mapa_balance(zonas, balance)
 
 
-def main():
-    st.set_page_config(page_title='Movilidad en España', layout='wide')
-    st.title('Movilidad en España')
-    if not BASE.is_file():
+def ejecutar_app(titulo, mostrar):
+    parser = argparse.ArgumentParser(description=titulo)
+    parser.add_argument('--base', choices=('local', 'ducklake'), default='local')
+    fuente = parser.parse_args().base
+    st.set_page_config(page_title=titulo, layout='wide')
+    st.title(titulo)
+    local = fuente == 'local'
+    if local and not BASE.is_file():
         st.error('Falta la base local. Ejecuta los notebooks Bronze, Silver y Gold, en ese orden.')
         return
-    with duckdb.connect(str(BASE), read_only=True) as con:
-        seccion = st.radio('Análisis', ['Día típico', 'Demanda observada y esperada'], horizontal=True)
-        if seccion == 'Demanda observada y esperada':
-            mostrar_gravedad(con)
-            return
-        try:
-            dias = con.sql('SELECT * FROM gold.patron_dia ORDER BY fecha').df()
-        except duckdb.CatalogException:
-            st.error('Faltan los datos Gold. Ejecuta notebooks/local/gold.ipynb antes de abrir el explorador.')
-            return
-        grupos = sorted(int(p) for p in dias.id_patron.unique())
-        filtros = st.columns(3)
-        patron = filtros[0].selectbox('Patrón', grupos, index=grupos.index(int(dias.id_patron.mode()[0])),
-                                      format_func=lambda p: f'P{p}')
-        nivel = filtros[1].selectbox('Nivel territorial', ['municipio', 'distrito', 'gau'])
-        hora = filtros[2].slider('Hora MITMA', 0, 23, 8)
-        resumen = st.expander('Calendario y curvas de los patrones', on_change='rerun', key='resumen')
-        if resumen.open:
-            with resumen:
-                mostrar_patrones(con, dias, patron)
-        zonas = cartografia(nivel, BASE.stat().st_mtime_ns)
-        rutas, demanda = st.tabs(['Origen–destino', 'Demanda'], on_change='rerun', key='vista')
-        if rutas.open:
-            with rutas:
-                mostrar_rutas(con, patron, nivel, hora, zonas)
-        if demanda.open:
-            with demanda:
-                mostrar_demanda(con, patron, nivel, hora, zonas)
+    with duckdb.connect(str(BASE) if local else ':memory:', read_only=local) as con:
+        if local:
+            con.execute('LOAD spatial')
+            version = BASE.stat().st_mtime_ns
+        else:
+            try:
+                conectar_ducklake(con)
+                con.begin()
+                version = con.sql('SELECT max(snapshot_id) FROM movilidad.snapshots()').fetchone()[0] # type: ignore
+            except KeyError as exc:
+                st.error(f'Falta la variable de entorno {exc}.')
+                return
+            except duckdb.Error:
+                st.error('No se pudo abrir DuckLake. Comprueba el acceso de lectura a Neon y S3.')
+                return
+        mostrar(con, fuente, version)
+
+
+def mostrar_explorador(con, fuente, version):
+    def cargar_cartografia(nivel):
+        return cartografia(con, nivel, fuente, version)
+
+    seccion = st.radio('Análisis', ['Día típico', 'Demanda observada y esperada'], horizontal=True)
+    if seccion == 'Demanda observada y esperada':
+        mostrar_gravedad(con, cargar_cartografia)
+        return
+    try:
+        dias = con.sql('SELECT * FROM gold.patron_dia ORDER BY fecha').df()
+    except duckdb.CatalogException:
+        st.error(f'Faltan los datos Gold. Ejecuta notebooks/{fuente.lower()}/gold.ipynb.')
+        return
+    if dias.empty:
+        st.info('No hay días publicados para el análisis de día típico.')
+        return
+    grupos = sorted(int(p) for p in dias.id_patron.unique())
+    filtros = st.columns(3)
+    patron = filtros[0].selectbox('Patrón', grupos, index=grupos.index(int(dias.id_patron.mode()[0])),
+                                  format_func=lambda p: f'P{p}')
+    nivel = filtros[1].selectbox('Nivel territorial', ['municipio', 'distrito', 'gau'])
+    hora = filtros[2].slider('Hora MITMA', 0, 23, 8)
+    resumen = st.expander('Calendario y curvas de los patrones', on_change='rerun', key='resumen')
+    if resumen.open:
+        with resumen:
+            mostrar_patrones(con, dias, patron)
+    zonas = cargar_cartografia(nivel)
+    if zonas.empty:
+        st.info('No hay cartografía para este nivel territorial.')
+        return
+    rutas, demanda = st.tabs(['Origen–destino', 'Polígonos'], on_change='rerun', key='vista')
+    if rutas.open:
+        with rutas:
+            mostrar_rutas(con, patron, nivel, hora, zonas)
+    if demanda.open:
+        with demanda:
+            mostrar_demanda(con, patron, nivel, hora, zonas)
 
 
 if __name__ == '__main__':
-    main()
+    ejecutar_app('Movilidad en España', mostrar_explorador)

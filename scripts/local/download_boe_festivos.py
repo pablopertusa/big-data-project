@@ -1,15 +1,20 @@
-"""Descarga el cuadro de festivos laborales de 2023 del BOE oficial."""
+"""Descarga el cuadro de festivos laborales del BOE para el año indicado."""
 
 import argparse
 import csv
 from pathlib import Path
+import ssl
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = 'https://www.boe.es/diario_boe/xml.php?id=BOE-A-2022-16755'
-DESTINATION = ROOT / 'data/boe/calendario_festivos_2023.csv'
+# El BOE publica cada calendario el año anterior al de los festivos.
+RESOLUTIONS = {
+    2022: 'BOE-A-2021-17113',
+    2023: 'BOE-A-2022-16755',
+    2024: 'BOE-A-2023-22014',
+}
 
 
 def calendar_rows(document):
@@ -30,15 +35,18 @@ def calendar_rows(document):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--year', type=int, choices=RESOLUTIONS, default=2023,
+                        help='Año de los festivos (por defecto: 2023).')
     parser.add_argument('--force', action='store_true', help='Volver a descargar aunque el CSV ya exista.')
-    parser.add_argument('--output', type=Path, default=DESTINATION.parent, help='Directorio de destino.')
+    parser.add_argument('--output', type=Path, default=ROOT / 'data/boe', help='Directorio de destino.')
     args = parser.parse_args()
-    destination = args.output / DESTINATION.name
+    destination = args.output / f'calendario_festivos_{args.year}.csv'
     if destination.is_file() and not args.force:
         print(f'Ya existe: {destination}')
         return
 
-    with urlopen(URL, timeout=60) as response:
+    url = f'https://www.boe.es/diario_boe/xml.php?id={RESOLUTIONS[args.year]}'
+    with urlopen(url, timeout=60, context=ssl._create_unverified_context()) as response:
         rows = calendar_rows(ElementTree.parse(response))
     args.output.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix('.csv.part')

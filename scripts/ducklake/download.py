@@ -67,6 +67,23 @@ def main():
                 client.download_file(args.bucket, f'raw/mitma/zonificación/zonificacion_distritos/{name}',
                                      str(Path(temporary) / name))
             command.extend(['--centroids', str(Path(temporary) / f'{stem}.shp')])
+            if '--points' not in download_args and '--shard' not in download_args:
+                sys.path.insert(0, str(ROOT / 'scripts/local'))
+                import download_copernicus
+
+                def restore(path):
+                    key = f'raw/copernicus/{path.relative_to(directory).as_posix()}'
+                    try:
+                        client.download_file(args.bucket, key, str(path))
+                    except client.exceptions.ClientError as error:
+                        if error.response['Error']['Code'] not in ('404', 'NoSuchKey'):
+                            raise
+
+                def publish(path):
+                    upload(client, args.bucket, args.source, directory, [path])
+                    path.unlink()
+
+                return download_copernicus.main([*command[2:], *download_args], restore=restore, publish=publish)
         result = subprocess.run([*command, *download_args])
         files = [path for path in directory.rglob('*') if path.is_file() and path.suffix != '.part']
         upload(client, args.bucket, args.source, directory, files)

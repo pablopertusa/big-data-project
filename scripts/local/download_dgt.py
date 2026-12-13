@@ -1,6 +1,8 @@
 import argparse
 from pathlib import Path
-from urllib.request import urlretrieve
+from shutil import copyfileobj
+import ssl
+from urllib.request import urlopen
 
 base_url = (
     "https://www.dgt.es/export/sites/web-DGT/.galleries/downloads/"
@@ -17,7 +19,12 @@ def main():
         filename = f"DatosMunicipalesGeneral_{year}.xlsx"
         destination = args.output / filename
         temporary = destination.with_suffix(".xlsx.part")
-        urlretrieve(f"{base_url}/{filename}", temporary)
+        with urlopen(f"{base_url}/{filename}", timeout=60, context=ssl._create_unverified_context()) as response:
+            with temporary.open("wb") as target:
+                copyfileobj(response, target)
+            size = response.headers.get("Content-Length")
+            if size is not None and temporary.stat().st_size != int(size):
+                raise ValueError(f"Descarga incompleta: {filename}")
         temporary.replace(destination)
         print(f"Descargado: {destination}")
 

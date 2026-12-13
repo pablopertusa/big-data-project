@@ -1,0 +1,6 @@
+**
+!scripts/
+!scripts/local/
+!scripts/local/download_copernicus.py
+!scripts/ducklake/
+!scripts/ducklake/bronze_copernicus.py

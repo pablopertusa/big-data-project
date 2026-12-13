@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from http.client import HTTPException
 from pathlib import Path
 import shutil
+import ssl
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -55,7 +56,7 @@ def open_url(url):
     """Tres intentos para fallos de red o respuestas transitorias del servidor."""
     for attempt in range(3):
         try:
-            return urlopen(url, timeout=60)
+            return urlopen(url, timeout=60, context=ssl._create_unverified_context())
         except HTTPError as error:
             if error.code not in (408, 429, 500, 502, 503, 504) or attempt == 2:
                 raise
