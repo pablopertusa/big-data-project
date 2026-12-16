@@ -26,6 +26,8 @@ Referencia de las pruebas: `eu-north-1`, cola `fargate-ducklake-queue`, definici
 | `:4` | `67dfca4443da` | Esperas por saturación del CDS. En Airflow se añadió el pool de una plaza, incluyendo tareas diferidas. |
 | `:5` | `88de71394808` | Cambio de verificación HTTPS de las cinco fuentes tras el fallo del INE. |
 | `:6` | `c94789644c3f` | ERA5-Land por área, ecCodes, ZIP por periodo y selección, validación y reutilización desde S3. |
+| `:7` | `a958938912f4` | Descargas con BOE multianual. |
+| `:8` | `parquet-59f51caf3b6c` | Conversión de Copernicus a Parquet al publicar en S3. Bronze lee las series directamente mediante SQL. Se retiraron las revisiones anteriores y sus imágenes. |
 
 La tabla documenta las pruebas realizadas, no garantiza que una imagen antigua incluya cambios posteriores del repositorio, como `boe --year`. El DAG pasa el nombre de la definición por defecto y Batch resuelve la última revisión activa al enviar el job. Comprueba el ARN efectivo en el log de Airflow.
 

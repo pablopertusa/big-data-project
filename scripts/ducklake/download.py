@@ -22,8 +22,36 @@ SOURCES = {
 }
 
 
+def publish_weather(client, bucket, directory, path, frame=None):
+    """Publica solo las series horarias, también al migrar ZIP o CDS locales."""
+    import duckdb
+    import download_copernicus as cds
+
+    relative = path.relative_to(directory)
+    if frame is None:
+        period = tuple(path.stem.split('_'))
+        if path.suffix == '.zip':
+            frame = cds.read_grid(path, period)
+        elif path.suffix == '.cds':
+            series, _ = cds.read_hourly_asset(path, period)
+            frame = series.assign(id_distrito=path.parent.name,
+                                  hora_utc=series.index.strftime('%Y-%m-%dT%H:%M:%SZ'))
+        else:
+            raise ValueError(f'Se esperaba un ZIP o CDS: {path}')
+    key = f'raw/copernicus/{relative.with_suffix(".parquet").as_posix()}'
+    with TemporaryDirectory() as tmp, duckdb.connect() as con:
+        parquet = Path(tmp) / 'series.parquet'
+        con.register('series', frame)
+        con.execute('COPY series TO ? (FORMAT PARQUET, COMPRESSION ZSTD)', [str(parquet)])
+        client.upload_file(str(parquet), bucket, key)
+    print(f's3://{bucket}/{key}: {len(frame)} filas', flush=True)
+
+
 def upload(client, bucket, source, directory, files):
     for path in sorted(files):
+        if source == 'copernicus':
+            publish_weather(client, bucket, directory, path)
+            continue
         relative = path.relative_to(directory).as_posix()
         key = f'raw/{source}/{relative}'
         client.upload_file(str(path), bucket, key)
@@ -46,6 +74,8 @@ def main():
         parser.error('--from-local no admite opciones del descargador.')
 
     client = boto3.client('s3', region_name=args.region)
+    if args.source == 'copernicus':
+        sys.path.insert(0, str(ROOT / 'scripts/local'))
     if args.from_local:
         directory = ROOT / 'data' / args.source
         files = []
@@ -68,20 +98,23 @@ def main():
                                      str(Path(temporary) / name))
             command.extend(['--centroids', str(Path(temporary) / f'{stem}.shp')])
             if '--points' not in download_args and '--shard' not in download_args:
-                sys.path.insert(0, str(ROOT / 'scripts/local'))
                 import download_copernicus
 
                 def restore(path):
-                    key = f'raw/copernicus/{path.relative_to(directory).as_posix()}'
+                    key = f'raw/copernicus/{path.relative_to(directory).with_suffix(".parquet").as_posix()}'
                     try:
-                        client.download_file(args.bucket, key, str(path))
+                        obj = client.head_object(Bucket=args.bucket, Key=key)
                     except client.exceptions.ClientError as error:
                         if error.response['Error']['Code'] not in ('404', 'NoSuchKey'):
                             raise
+                        return False
+                    if obj['ContentLength'] > 0:
+                        print(f'Already published: s3://{args.bucket}/{key}', flush=True)
+                        return True
+                    return False
 
-                def publish(path):
-                    upload(client, args.bucket, args.source, directory, [path])
-                    path.unlink()
+                def publish(path, frame):
+                    publish_weather(client, args.bucket, directory, path, frame)
 
                 return download_copernicus.main([*command[2:], *download_args], restore=restore, publish=publish)
         result = subprocess.run([*command, *download_args])

@@ -279,8 +279,8 @@ def download_grid(client, points, period, output, overwrite, restore=None, publi
     target = output / "grid" / sha256(manifest.encode()).hexdigest()[:16] / f"{'_'.join(period)}.zip"
     target.parent.mkdir(parents=True, exist_ok=True)
     if not overwrite:
-        if restore:
-            restore(target)
+        if restore and restore(target):
+            return
         if target.is_file():
             try:
                 read_grid(target, period, points)
@@ -303,9 +303,10 @@ def download_grid(client, points, period, output, overwrite, restore=None, publi
         frame = read_grid(partial, period, points)
         print(f"Validated {len(frame)} district-hours; missing temperature: "
               f"{frame['2m_temperature'].isna().sum()}", flush=True)
-        partial.replace(target)
-    if publish:
-        publish(target)
+        if publish:
+            publish(target, frame)
+        else:
+            partial.replace(target)
 
 
 def main(argv=None, *, restore=None, publish=None):

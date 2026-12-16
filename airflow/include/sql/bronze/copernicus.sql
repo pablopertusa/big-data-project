@@ -1,11 +1,13 @@
-CREATE TEMP TABLE serie AS
+CREATE OR REPLACE TEMP TABLE serie AS
 SELECT id_distrito, hora_utc, "2m_temperature"::VARCHAR AS "2m_temperature",
        total_precipitation::VARCHAR AS total_precipitation, snowfall::VARCHAR AS snowfall,
        "10m_u_component_of_wind"::VARCHAR AS "10m_u_component_of_wind",
        "10m_v_component_of_wind"::VARCHAR AS "10m_v_component_of_wind",
-       _archivo, $stamp AS _timestamp
-FROM read_parquet('$base/$parquet')
-QUALIFY row_number() OVER (PARTITION BY id_distrito, hora_utc ORDER BY prioridad DESC) = 1;
+       replace(filename, '$base/', '') AS _archivo, $stamp AS _timestamp
+FROM read_parquet($archivos, filename=true)
+WHERE hora_utc BETWEEN '${inicio}T00:00:00Z' AND '${fin}T23:00:00Z' AND $filtro
+QUALIFY row_number() OVER (PARTITION BY id_distrito, hora_utc
+                           ORDER BY list_position($archivos, filename) DESC) = 1;
 SELECT CASE WHEN count(*) = 0 OR min(n) <> $horas OR max(n) <> $horas
                  OR ($distritos > 0 AND count(*) <> $distritos)
             THEN error('Copernicus: cobertura incompleta por distrito') END

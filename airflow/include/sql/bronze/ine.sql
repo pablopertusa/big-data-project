@@ -1,4 +1,6 @@
 $excel
+COPY (SELECT content FROM read_blob('$base/raw/ine/diccionario26.xlsx'))
+TO '/tmp/diccionario26.xlsx' (FORMAT BLOB);
 BEGIN TRANSACTION;
 CREATE OR REPLACE TABLE bronze.ine_poblacion AS
 SELECT *, 'raw/ine/poblacion.csv' AS _archivo, $stamp AS _timestamp
@@ -26,7 +28,7 @@ FROM read_csv('$base/raw/ine/rama_actividad.csv', delim='\t', header=true, auto_
              'Periodo':'VARCHAR','Total':'VARCHAR'}, nullstr='', strict_mode=true);
 CREATE OR REPLACE TABLE bronze.ine_municipios AS
 SELECT *, 'raw/ine/diccionario26.xlsx' AS _archivo, $stamp AS _timestamp
-FROM read_xlsx('$base/raw/ine/diccionario26.xlsx', range='A2:E1048576', header=true,
+FROM read_xlsx('/tmp/diccionario26.xlsx', range='A2:E1048576', header=true,
                all_varchar=true, stop_at_empty=true);
 CREATE OR REPLACE TABLE bronze.ine_provincias_ccaa AS
 SELECT *, 'raw/ine/provincias_ccaa.csv' AS _archivo, $stamp AS _timestamp

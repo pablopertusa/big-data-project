@@ -58,9 +58,9 @@ Para probar un solo día, introduce la misma fecha en ambos campos. En JSON:
 {"first_day": "2023-01-08", "last_day": "2023-01-08"}
 ```
 
-Copernicus lanza un job por mes o fracción, con dos peticiones por área: las horas solicitadas y los acumulados de las 23 UTC anteriores. El ejemplo genera `raw/copernicus/grid/<huella>/2023-01-08_2023-01-08.zip`. El rol también necesita leer `raw/copernicus/grid/` y listar el prefijo del bucket para identificar claves ausentes. Al reanudar, el descargador valida los ZIP existentes para los mismos centroides y fechas y omite esas peticiones al CDS. Usa `--overwrite` en la CLI para renovarlos.
+Copernicus lanza un job por mes o fracción, con dos peticiones por área: las horas solicitadas y los acumulados de las 23 UTC anteriores. El ejemplo genera `raw/copernicus/grid/<huella>/2023-01-08_2023-01-08.parquet`. El rol necesita leer `raw/copernicus/grid/` y listar el prefijo del bucket para identificar claves ausentes. Al reanudar, el descargador omite la petición al CDS si ya existe un Parquet no vacío para esos centroides y fechas. Usa `--overwrite` en la CLI para renovarlo.
 
-Ejecuta `uv sync --locked` y reinicia el kernel antes de abrir Bronze para disponer de ecCodes. Actualiza el inventario de S3 ejecutando la celda inicial. Bronze admite tanto los ZIP nuevos como los `.cds` anteriores; consulta el [linaje](linaje-datos.md#bronzecopernicus_horario) para la conversión y las reglas de solapamiento.
+El [DAG de Bronze](bronze-airflow.md) y el notebook leen los Parquet directamente. Para convertir ZIP o `.cds` locales usa `uv run --locked python scripts/ducklake/download.py copernicus --from-local <ruta>` con las rutas originales bajo `data/copernicus/`. Actualiza el inventario de S3 del notebook ejecutando la celda inicial.
 
 ### Transformación
 

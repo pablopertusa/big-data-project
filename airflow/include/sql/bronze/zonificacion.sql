@@ -1,13 +1,14 @@
 $spatial
+$shapes
 BEGIN TRANSACTION;
 CREATE OR REPLACE TABLE bronze.mitma_zonificacion_distritos AS
 SELECT ID, ST_AsText(geom) AS geom_wkt, ST_CRS(geom) AS crs,
        '$zonas/zonificacion_distritos/zonificacion_distritos.shp' AS _archivo, $stamp AS _timestamp
-FROM ST_Read('$base/$zonas/zonificacion_distritos/zonificacion_distritos.shp');
+FROM ST_Read('/tmp/zonificacion_distritos.shp');
 CREATE OR REPLACE TABLE bronze.mitma_centroides_distritos AS
 SELECT ID, ST_AsText(geom) AS geom_wkt, ST_CRS(geom) AS crs,
        '$zonas/zonificacion_distritos/zonificacion_distritos_centroides.shp' AS _archivo, $stamp AS _timestamp
-FROM ST_Read('$base/$zonas/zonificacion_distritos/zonificacion_distritos_centroides.shp');
+FROM ST_Read('/tmp/zonificacion_distritos_centroides.shp');
 CREATE OR REPLACE TABLE bronze.mitma_relacion_ine AS
 SELECT *, '$zonas/relacion_ine_zonificacionMitma.csv' AS _archivo, $stamp AS _timestamp
 FROM read_csv('$base/$zonas/relacion_ine_zonificacionMitma.csv', delim='|', header=true,
